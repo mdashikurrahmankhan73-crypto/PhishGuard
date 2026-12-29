@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PhishGuard — Phishing URL Threat Analyzer</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L3 7v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V7l-9-5z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <h1>PhishGuard</h1>
+          <p class="subtitle">Multi-Signal Phishing URL Threat Analyzer</p>
+        </div>
+      </div>
+      <div class="header-badges">
+        <span class="pill pill-accent">20+ Heuristic Signals</span>
+        <span id="db-badge" class="pill pill-muted">DB: Checking...</span>
+      </div>
+    </header>
+
+    <main>
+      <section class="glass-card scanner-card">
+        <div class="tabs">
+          <button class="tab-btn active" data-tab="single">Single URL Scan</button>
+          <button class="tab-btn" data-tab="bulk">Bulk Scan (Up to 50)</button>
+          <button class="tab-btn" data-tab="upload">Upload File (.txt / .csv)</button>
+        </div>
+
+        <div id="tab-single" class="tab-panel active">
+          <form id="single-form" class="url-form">
+            <div class="input-wrap">
+              <span class="input-icon" aria-hidden="true">🔗</span>
+              <input
+                id="url-input"
+                type="text"
+                placeholder="Paste any URL to inspect (e.g. https://login.whatsapp.com.verify-account.tk)"
+                autocomplete="off"
+                spellcheck="false"
+                required
+              />
+              <button type="button" id="clear-btn" class="ghost-btn" title="Clear input">✕</button>
+            </div>
+            <button type="submit" id="scan-btn" class="primary-btn">
+              <span class="btn-label">Analyze &amp; Save</span>
+            </button>
+          </form>
+
+          <div class="options-row">
+            <label class="toggle-label">
+              <input type="checkbox" id="live-check-toggle" />
+              <span class="toggle-slider"></span>
+              <span>Enable Live DNS &amp; TLS Certificate Check (requires network)</span>
+            </label>
+          </div>
+
+          <div class="presets-row">
+            <span class="presets-title">Quick Test Presets:</span>
+            <button type="button" class="preset-chip safe" data-url="https://web.whatsapp.com">Safe: WhatsApp Web</button>
+            <button type="button" class="preset-chip danger" data-url="https://whatsapp.com.verify-account-now.tk/login">Subdomain Spoof</button>
+            <button type="button" class="preset-chip danger" data-url="https://paypa1-secure-login.xyz/auth/verify">Typosquatting</button>
+            <button type="button" class="preset-chip danger" data-url="https://google.com@192.168.1.55/signin">Credential @ + IP</button>
+            <button type="button" class="preset-chip warn" data-url="https://bit.ly/3xYzDemo">URL Shortener</button>
+          </div>
+        </div>
+
+        <div id="tab-bulk" class="tab-panel">
+          <form id="bulk-form" class="bulk-form">
+            <textarea
+              id="bulk-input"
+              rows="5"
+              placeholder="Paste one URL per line (max 50 URLs)..."
+              spellcheck="false"
+            ></textarea>
+            <div class="bulk-actions">
+              <label class="toggle-label">
+                <input type="checkbox" id="bulk-live-toggle" />
+                <span class="toggle-slider"></span>
+                <span>Live DNS/TLS Check</span>
+              </label>
+              <button type="submit" id="bulk-scan-btn" class="primary-btn">Scan &amp; Save All</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="tab-upload" class="tab-panel">
+          <form id="upload-form" class="upload-form">
+            <label class="upload-dropzone" for="file-input">
+              <input id="file-input" type="file" accept=".txt,.csv" />
+              <span class="upload-icon">📁</span>
+              <span id="file-label-text">Choose a <strong>.txt</strong> or <strong>.csv</strong> file containing URLs (max 100 per upload)</span>
+            </label>
+            <div class="bulk-actions">
+              <label class="toggle-label">
+                <input type="checkbox" id="upload-live-toggle" />
+                <span class="toggle-slider"></span>
+                <span>Live DNS/TLS Check</span>
+              </label>
+              <button type="submit" id="upload-btn" class="primary-btn">Upload, Scan &amp; Save</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="error-banner" class="error-banner hidden" role="alert"></div>
+      </section>
+
+      <!-- Single Result Section -->
+      <section id="result-section" class="result-section hidden">
+        <div class="result-grid">
+          <div class="glass-card gauge-card">
+            <div class="gauge-wrap">
+              <svg class="gauge-svg" viewBox="0 0 160 100">
+                <path class="gauge-track" d="M 20 85 A 60 60 0 0 1 140 85" />
+                <path id="gauge-arc" class="gauge-fill" d="M 20 85 A 60 60 0 0 1 140 85" />
+              </svg>
+              <div class="gauge-value">
+                <span id="score-number">0</span>
+                <small>/ 100</small>
+              </div>
+            </div>
+            <div id="verdict-badge" class="verdict-badge safe">LIKELY SAFE</div>
+            <p id="verdict-summary" class="verdict-summary"></p>
+            <div class="export-row">
+              <button type="button" id="export-json-btn" class="secondary-btn">Export JSON Report</button>
+            </div>
+          </div>
+
+          <div class="glass-card details-card">
+            <h2>URL Structural Breakdown</h2>
+            <div class="kv-grid" id="parsed-grid"></div>
+
+            <div id="live-check-box" class="live-box hidden">
+              <h3>Live Network &amp; TLS Inspection</h3>
+              <div id="live-check-content" class="kv-grid"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass-card signals-card">
+          <div class="signals-header">
+            <h2>Detected Threat Signals</h2>
+            <span id="signals-count" class="pill pill-muted">0 signals</span>
+          </div>
+          <div id="signals-list" class="signals-list"></div>
+        </div>
+      </section>
+
+      <!-- Bulk Result Section -->
+      <section id="bulk-result-section" class="glass-card bulk-result-section hidden">
+        <div class="signals-header">
+          <h2>Bulk Scan Results</h2>
+          <div class="bulk-summary-actions">
+            <span id="bulk-count-pill" class="pill pill-muted">0 URLs</span>
+            <button type="button" id="export-csv-btn" class="secondary-btn">Export CSV</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="bulk-table">
+            <thead>
+              <tr>
+                <th>URL</th>
+                <th>Score</th>
+                <th>Verdict</th>
+                <th>Top Signal</th>
+              </tr>
+            </thead>
+            <tbody id="bulk-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Cloud Database Records (CRUD) -->
+      <section class="glass-card records-card">
+        <div class="signals-header">
+          <div>
+            <h2>Saved Database Records</h2>
+            <p class="subtitle">Persisted on server database — Edit, Delete, or Re-inspect anytime</p>
+          </div>
+          <div class="records-toolbar">
+            <input id="search-records-input" type="search" placeholder="Search URL, verdict, note..." class="search-input" />
+            <button type="button" id="refresh-records-btn" class="secondary-btn">Refresh</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="bulk-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>URL</th>
+                <th>Score</th>
+                <th>Verdict</th>
+                <th>Note</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="records-tbody">
+              <tr><td colspan="6" class="empty-note">Loading records...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Edit Modal -->
+  <div id="edit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="glass-card modal-card">
+      <h2>Edit Scan Record</h2>
+      <form id="edit-form" class="modal-form">
+        <input type="hidden" id="edit-record-id" />
+        <label class="field-label">
+          <span>URL (will be re-analyzed on save)</span>
+          <input id="edit-url-input" type="text" required />
+        </label>
+        <label class="field-label">
+          <span>Analyst Note</span>
+          <input id="edit-note-input" type="text" placeholder="e.g. Reported on WhatsApp group" />
+        </label>
+        <div class="modal-actions">
+          <button type="button" id="cancel-edit-btn" class="secondary-btn">Cancel</button>
+          <button type="submit" class="primary-btn">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

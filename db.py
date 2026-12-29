@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from auth import generate_api_key
+
 DB_PATH = Path(__file__).resolve().parent / "phishguard.db"
 
 
@@ -41,8 +43,22 @@ def init_db() -> None:
             with conn.cursor() as cur:
                 cur.execute(
                     """
+                    CREATE TABLE IF NOT EXISTS users (
+                        id SERIAL PRIMARY KEY,
+                        name TEXT NOT NULL,
+                        email TEXT NOT NULL UNIQUE,
+                        password_hash TEXT NOT NULL,
+                        plan TEXT NOT NULL DEFAULT 'free',
+                        api_key TEXT NOT NULL UNIQUE,
+                        created_at TEXT NOT NULL
+                    )
+                    """
+                )
+                cur.execute(
+                    """
                     CREATE TABLE IF NOT EXISTS scan_records (
                         id SERIAL PRIMARY KEY,
+                        user_id INTEGER,
                         url TEXT NOT NULL,
                         score INTEGER NOT NULL,
                         verdict TEXT NOT NULL,
@@ -54,13 +70,28 @@ def init_db() -> None:
                     )
                     """
                 )
+                cur.execute("ALTER TABLE scan_records ADD COLUMN IF NOT EXISTS user_id INTEGER")
             conn.commit()
     else:
         with _get_sqlite_conn() as conn:
             conn.execute(
                 """
+                CREATE TABLE IF NOT EXISTS users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    email TEXT NOT NULL UNIQUE,
+                    password_hash TEXT NOT NULL,
+                    plan TEXT NOT NULL DEFAULT 'free',
+                    api_key TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                """
                 CREATE TABLE IF NOT EXISTS scan_records (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER,
                     url TEXT NOT NULL,
                     score INTEGER NOT NULL,
                     verdict TEXT NOT NULL,
@@ -72,6 +103,9 @@ def init_db() -> None:
                 )
                 """
             )
+            cols = {row["name"] for row in conn.execute("PRAGMA table_info(scan_records)").fetchall()}
+            if "user_id" not in cols:
+                conn.execute("ALTER TABLE scan_records ADD COLUMN user_id INTEGER")
             conn.commit()
 
 
@@ -84,6 +118,98 @@ def _row_to_dict(row: Any) -> dict[str, Any]:
     return d
 
 
+def _public_user(row: Any) -> dict[str, Any]:
+    d = dict(row)
+    d.pop("password_hash", None)
+    return d
+
+
+def create_user(name: str, email: str, password_hash: str, plan: str = "free") -> dict[str, Any]:
+    now = datetime.now(timezone.utc).isoformat()
+    api_key = generate_api_key()
+    clean_email = email.strip().lower()
+
+    if get_backend_name() == "postgres":
+        with _get_pg_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO users (name, email, password_hash, plan, api_key, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    RETURNING *
+                    """,
+                    (name.strip(), clean_email, password_hash, plan, api_key, now),
+                )
+                row = cur.fetchone()
+            conn.commit()
+            return _public_user(row)
+    else:
+        with _get_sqlite_conn() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO users (name, email, password_hash, plan, api_key, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (name.strip(), clean_email, password_hash, plan, api_key, now),
+            )
+            conn.commit()
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (cur.lastrowid,)).fetchone()
+            return _public_user(row)
+
+
+def get_user_by_email(email: str) -> dict[str, Any] | None:
+    clean_email = email.strip().lower()
+    if get_backend_name() == "postgres":
+        with _get_pg_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM users WHERE email = %s", (clean_email,))
+                row = cur.fetchone()
+                return dict(row) if row else None
+    else:
+        with _get_sqlite_conn() as conn:
+            row = conn.execute("SELECT * FROM users WHERE email = ?", (clean_email,)).fetchone()
+            return dict(row) if row else None
+
+
+def get_user_by_id(user_id: int) -> dict[str, Any] | None:
+    if get_backend_name() == "postgres":
+        with _get_pg_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM users WHERE id = %s", (user_id,))
+                row = cur.fetchone()
+                return _public_user(row) if row else None
+    else:
+        with _get_sqlite_conn() as conn:
+            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            return _public_user(row) if row else None
+
+
+def get_user_by_api_key(api_key: str) -> dict[str, Any] | None:
+    if get_backend_name() == "postgres":
+        with _get_pg_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT * FROM users WHERE api_key = %s", (api_key.strip(),))
+                row = cur.fetchone()
+                return _public_user(row) if row else None
+    else:
+        with _get_sqlite_conn() as conn:
+            row = conn.execute("SELECT * FROM users WHERE api_key = ?", (api_key.strip(),)).fetchone()
+            return _public_user(row) if row else None
+
+
+def count_user_records(user_id: int) -> int:
+    if get_backend_name() == "postgres":
+        with _get_pg_conn() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT COUNT(*) AS cnt FROM scan_records WHERE user_id = %s", (user_id,))
+                row = cur.fetchone()
+                return int(row["cnt"]) if row else 0
+    else:
+        with _get_sqlite_conn() as conn:
+            row = conn.execute("SELECT COUNT(*) AS cnt FROM scan_records WHERE user_id = ?", (user_id,)).fetchone()
+            return int(row["cnt"]) if row else 0
+
+
 def create_record(
     url: str,
     score: int,
@@ -91,6 +217,7 @@ def create_record(
     risk_level: str,
     signals: list[dict[str, Any]],
     note: str = "",
+    user_id: int | None = None,
 ) -> dict[str, Any]:
     now = datetime.now(timezone.utc).isoformat()
     signals_str = json.dumps(signals, ensure_ascii=False)
@@ -100,11 +227,11 @@ def create_record(
             with conn.cursor() as cur:
                 cur.execute(
                     """
-                    INSERT INTO scan_records (url, score, verdict, risk_level, note, signals_json, created_at, updated_at)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    INSERT INTO scan_records (user_id, url, score, verdict, risk_level, note, signals_json, created_at, updated_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                     RETURNING *
                     """,
-                    (url, score, verdict, risk_level, note, signals_str, now, now),
+                    (user_id, url, score, verdict, risk_level, note, signals_str, now, now),
                 )
                 row = cur.fetchone()
             conn.commit()
@@ -113,17 +240,17 @@ def create_record(
         with _get_sqlite_conn() as conn:
             cur = conn.execute(
                 """
-                INSERT INTO scan_records (url, score, verdict, risk_level, note, signals_json, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO scan_records (user_id, url, score, verdict, risk_level, note, signals_json, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (url, score, verdict, risk_level, note, signals_str, now, now),
+                (user_id, url, score, verdict, risk_level, note, signals_str, now, now),
             )
             conn.commit()
             row = conn.execute("SELECT * FROM scan_records WHERE id = ?", (cur.lastrowid,)).fetchone()
             return _row_to_dict(row)
 
 
-def list_records(query: str = "", limit: int = 100) -> list[dict[str, Any]]:
+def list_records(user_id: int, query: str = "", limit: int = 100) -> list[dict[str, Any]]:
     q = f"%{query.strip()}%"
     if get_backend_name() == "postgres":
         with _get_pg_conn() as conn:
@@ -132,13 +259,16 @@ def list_records(query: str = "", limit: int = 100) -> list[dict[str, Any]]:
                     cur.execute(
                         """
                         SELECT * FROM scan_records
-                        WHERE url ILIKE %s OR verdict ILIKE %s OR note ILIKE %s
+                        WHERE user_id = %s AND (url ILIKE %s OR verdict ILIKE %s OR note ILIKE %s)
                         ORDER BY id DESC LIMIT %s
                         """,
-                        (q, q, q, limit),
+                        (user_id, q, q, q, limit),
                     )
                 else:
-                    cur.execute("SELECT * FROM scan_records ORDER BY id DESC LIMIT %s", (limit,))
+                    cur.execute(
+                        "SELECT * FROM scan_records WHERE user_id = %s ORDER BY id DESC LIMIT %s",
+                        (user_id, limit),
+                    )
                 return [_row_to_dict(r) for r in cur.fetchall()]
     else:
         with _get_sqlite_conn() as conn:
@@ -146,31 +276,38 @@ def list_records(query: str = "", limit: int = 100) -> list[dict[str, Any]]:
                 rows = conn.execute(
                     """
                     SELECT * FROM scan_records
-                    WHERE url LIKE ? OR verdict LIKE ? OR note LIKE ?
+                    WHERE user_id = ? AND (url LIKE ? OR verdict LIKE ? OR note LIKE ?)
                     ORDER BY id DESC LIMIT ?
                     """,
-                    (q, q, q, limit),
+                    (user_id, q, q, q, limit),
                 ).fetchall()
             else:
-                rows = conn.execute("SELECT * FROM scan_records ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+                rows = conn.execute(
+                    "SELECT * FROM scan_records WHERE user_id = ? ORDER BY id DESC LIMIT ?",
+                    (user_id, limit),
+                ).fetchall()
             return [_row_to_dict(r) for r in rows]
 
 
-def get_record(record_id: int) -> dict[str, Any] | None:
+def get_record(record_id: int, user_id: int) -> dict[str, Any] | None:
     if get_backend_name() == "postgres":
         with _get_pg_conn() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT * FROM scan_records WHERE id = %s", (record_id,))
+                cur.execute("SELECT * FROM scan_records WHERE id = %s AND user_id = %s", (record_id, user_id))
                 row = cur.fetchone()
                 return _row_to_dict(row) if row else None
     else:
         with _get_sqlite_conn() as conn:
-            row = conn.execute("SELECT * FROM scan_records WHERE id = ?", (record_id,)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM scan_records WHERE id = ? AND user_id = ?",
+                (record_id, user_id),
+            ).fetchone()
             return _row_to_dict(row) if row else None
 
 
 def update_record(
     record_id: int,
+    user_id: int,
     *,
     url: str | None = None,
     score: int | None = None,
@@ -179,7 +316,7 @@ def update_record(
     signals: list[dict[str, Any]] | None = None,
     note: str | None = None,
 ) -> dict[str, Any] | None:
-    existing = get_record(record_id)
+    existing = get_record(record_id, user_id)
     if not existing:
         return None
 
@@ -198,10 +335,10 @@ def update_record(
                     """
                     UPDATE scan_records
                     SET url = %s, score = %s, verdict = %s, risk_level = %s, note = %s, signals_json = %s, updated_at = %s
-                    WHERE id = %s
+                    WHERE id = %s AND user_id = %s
                     RETURNING *
                     """,
-                    (new_url, new_score, new_verdict, new_risk, new_note, new_signals, now, record_id),
+                    (new_url, new_score, new_verdict, new_risk, new_note, new_signals, now, record_id, user_id),
                 )
                 row = cur.fetchone()
             conn.commit()
@@ -212,25 +349,28 @@ def update_record(
                 """
                 UPDATE scan_records
                 SET url = ?, score = ?, verdict = ?, risk_level = ?, note = ?, signals_json = ?, updated_at = ?
-                WHERE id = ?
+                WHERE id = ? AND user_id = ?
                 """,
-                (new_url, new_score, new_verdict, new_risk, new_note, new_signals, now, record_id),
+                (new_url, new_score, new_verdict, new_risk, new_note, new_signals, now, record_id, user_id),
             )
             conn.commit()
-            row = conn.execute("SELECT * FROM scan_records WHERE id = ?", (record_id,)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM scan_records WHERE id = ? AND user_id = ?",
+                (record_id, user_id),
+            ).fetchone()
             return _row_to_dict(row) if row else None
 
 
-def delete_record(record_id: int) -> bool:
+def delete_record(record_id: int, user_id: int) -> bool:
     if get_backend_name() == "postgres":
         with _get_pg_conn() as conn:
             with conn.cursor() as cur:
-                cur.execute("DELETE FROM scan_records WHERE id = %s", (record_id,))
+                cur.execute("DELETE FROM scan_records WHERE id = %s AND user_id = %s", (record_id, user_id))
                 deleted = cur.rowcount > 0
             conn.commit()
             return deleted
     else:
         with _get_sqlite_conn() as conn:
-            cur = conn.execute("DELETE FROM scan_records WHERE id = ?", (record_id,))
+            cur = conn.execute("DELETE FROM scan_records WHERE id = ? AND user_id = ?", (record_id, user_id))
             conn.commit()
             return cur.rowcount > 0

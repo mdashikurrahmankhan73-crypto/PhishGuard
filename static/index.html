@@ -24,9 +24,18 @@
           <p class="subtitle">Multi-Signal Phishing URL Threat Analyzer</p>
         </div>
       </div>
-      <div class="header-badges">
-        <span class="pill pill-accent">20+ Heuristic Signals</span>
+
+      <div class="header-right">
         <span id="db-badge" class="pill pill-muted">DB: Checking...</span>
+        <div id="auth-guest-actions" class="auth-actions">
+          <button type="button" id="open-login-btn" class="secondary-btn">Sign In</button>
+          <button type="button" id="open-register-btn" class="primary-btn btn-sm">Create Free Account</button>
+        </div>
+        <div id="auth-user-actions" class="auth-actions hidden">
+          <span id="user-name-pill" class="pill pill-accent">User</span>
+          <button type="button" id="open-apikey-btn" class="secondary-btn">API Key</button>
+          <button type="button" id="logout-btn" class="ghost-btn">Logout</button>
+        </div>
       </div>
     </header>
 
@@ -53,7 +62,7 @@
               <button type="button" id="clear-btn" class="ghost-btn" title="Clear input">✕</button>
             </div>
             <button type="submit" id="scan-btn" class="primary-btn">
-              <span class="btn-label">Analyze &amp; Save</span>
+              <span class="btn-label">Analyze URL</span>
             </button>
           </form>
 
@@ -180,19 +189,25 @@
         </div>
       </section>
 
-      <!-- Cloud Database Records (CRUD) -->
+      <!-- Customer Private Workspace (CRUD) -->
       <section class="glass-card records-card">
         <div class="signals-header">
           <div>
-            <h2>Saved Database Records</h2>
-            <p class="subtitle">Persisted on server database — Edit, Delete, or Re-inspect anytime</p>
+            <h2>My Saved Threat Records</h2>
+            <p id="usage-subtitle" class="subtitle">Private workspace per customer account — Edit, Delete, or Re-inspect anytime</p>
           </div>
           <div class="records-toolbar">
             <input id="search-records-input" type="search" placeholder="Search URL, verdict, note..." class="search-input" />
             <button type="button" id="refresh-records-btn" class="secondary-btn">Refresh</button>
           </div>
         </div>
-        <div class="table-wrap">
+
+        <div id="records-guest-lock" class="guest-lock hidden">
+          <p>Sign in or create a free customer account to save scan history, upload CSV/TXT lists, edit/delete records, and get your REST API Key.</p>
+          <button type="button" id="lock-signin-btn" class="primary-btn btn-sm">Sign In / Create Free Account</button>
+        </div>
+
+        <div id="records-table-wrap" class="table-wrap">
           <table class="bulk-table">
             <thead>
               <tr>
@@ -205,12 +220,57 @@
               </tr>
             </thead>
             <tbody id="records-tbody">
-              <tr><td colspan="6" class="empty-note">Loading records...</td></tr>
+              <tr><td colspan="6" class="empty-note">Loading...</td></tr>
             </tbody>
           </table>
         </div>
       </section>
     </main>
+  </div>
+
+  <!-- Auth Modal -->
+  <div id="auth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="glass-card modal-card">
+      <div class="tabs">
+        <button type="button" class="auth-tab-btn active" data-auth-mode="login">Sign In</button>
+        <button type="button" class="auth-tab-btn" data-auth-mode="register">Create Free Account</button>
+      </div>
+      <form id="auth-form" class="modal-form">
+        <label id="auth-name-field" class="field-label hidden">
+          <span>Full Name</span>
+          <input id="auth-name-input" type="text" placeholder="e.g. Ashikur Rahman" />
+        </label>
+        <label class="field-label">
+          <span>Email Address</span>
+          <input id="auth-email-input" type="email" placeholder="you@example.com" required />
+        </label>
+        <label class="field-label">
+          <span>Password (min 6 characters)</span>
+          <input id="auth-password-input" type="password" minlength="6" required />
+        </label>
+        <div id="auth-error" class="error-banner hidden"></div>
+        <div class="modal-actions">
+          <button type="button" id="close-auth-btn" class="secondary-btn">Cancel</button>
+          <button type="submit" id="auth-submit-btn" class="primary-btn">Sign In</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- API Key Modal -->
+  <div id="apikey-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="glass-card modal-card">
+      <h2>Developer &amp; Business API Key</h2>
+      <p class="subtitle" style="margin-top:6px;">Use this key in the <code>X-API-Key</code> header to integrate PhishGuard into your apps or bots.</p>
+      <div class="api-key-box">
+        <code id="api-key-value">-</code>
+        <button type="button" id="copy-apikey-btn" class="secondary-btn">Copy</button>
+      </div>
+      <pre class="code-snippet" id="api-curl-snippet"></pre>
+      <div class="modal-actions">
+        <button type="button" id="close-apikey-btn" class="primary-btn btn-sm">Done</button>
+      </div>
+    </div>
   </div>
 
   <!-- Edit Modal -->

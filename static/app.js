@@ -6,6 +6,30 @@ const liveToggle = document.getElementById("live-check-toggle");
 const errorBanner = document.getElementById("error-banner");
 const dbBadge = document.getElementById("db-badge");
 
+const authGuestActions = document.getElementById("auth-guest-actions");
+const authUserActions = document.getElementById("auth-user-actions");
+const userNamePill = document.getElementById("user-name-pill");
+const openLoginBtn = document.getElementById("open-login-btn");
+const openRegisterBtn = document.getElementById("open-register-btn");
+const openApiKeyBtn = document.getElementById("open-apikey-btn");
+const logoutBtn = document.getElementById("logout-btn");
+
+const authModal = document.getElementById("auth-modal");
+const authForm = document.getElementById("auth-form");
+const authNameField = document.getElementById("auth-name-field");
+const authNameInput = document.getElementById("auth-name-input");
+const authEmailInput = document.getElementById("auth-email-input");
+const authPasswordInput = document.getElementById("auth-password-input");
+const authError = document.getElementById("auth-error");
+const authSubmitBtn = document.getElementById("auth-submit-btn");
+const closeAuthBtn = document.getElementById("close-auth-btn");
+
+const apiKeyModal = document.getElementById("apikey-modal");
+const apiKeyValue = document.getElementById("api-key-value");
+const apiCurlSnippet = document.getElementById("api-curl-snippet");
+const copyApiKeyBtn = document.getElementById("copy-apikey-btn");
+const closeApiKeyBtn = document.getElementById("close-apikey-btn");
+
 const resultSection = document.getElementById("result-section");
 const gaugeArc = document.getElementById("gauge-arc");
 const scoreNumber = document.getElementById("score-number");
@@ -34,6 +58,10 @@ const uploadLiveToggle = document.getElementById("upload-live-toggle");
 const uploadBtn = document.getElementById("upload-btn");
 
 const recordsTbody = document.getElementById("records-tbody");
+const recordsTableWrap = document.getElementById("records-table-wrap");
+const recordsGuestLock = document.getElementById("records-guest-lock");
+const lockSignInBtn = document.getElementById("lock-signin-btn");
+const usageSubtitle = document.getElementById("usage-subtitle");
 const searchRecordsInput = document.getElementById("search-records-input");
 const refreshRecordsBtn = document.getElementById("refresh-records-btn");
 
@@ -44,6 +72,8 @@ const editUrlInput = document.getElementById("edit-url-input");
 const editNoteInput = document.getElementById("edit-note-input");
 const cancelEditBtn = document.getElementById("cancel-edit-btn");
 
+let currentUser = null;
+let authMode = "login";
 let lastSingleReport = null;
 let lastBulkResults = [];
 let currentRecords = [];
@@ -57,6 +87,77 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
     document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
     hideError();
   });
+});
+
+// Auth Modal Controls
+function openAuthModal(mode = "login") {
+  authMode = mode;
+  document.querySelectorAll(".auth-tab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.authMode === mode);
+  });
+  authNameField.classList.toggle("hidden", mode === "login");
+  authNameInput.required = mode === "register";
+  authSubmitBtn.textContent = mode === "login" ? "Sign In" : "Create Free Account";
+  authError.classList.add("hidden");
+  authModal.classList.remove("hidden");
+}
+
+document.querySelectorAll(".auth-tab-btn").forEach((btn) => {
+  btn.addEventListener("click", () => openAuthModal(btn.dataset.authMode));
+});
+
+openLoginBtn.addEventListener("click", () => openAuthModal("login"));
+openRegisterBtn.addEventListener("click", () => openAuthModal("register"));
+lockSignInBtn.addEventListener("click", () => openAuthModal("register"));
+closeAuthBtn.addEventListener("click", () => authModal.classList.add("hidden"));
+
+openApiKeyBtn.addEventListener("click", () => {
+  if (!currentUser) return;
+  apiKeyValue.textContent = currentUser.api_key;
+  const origin = window.location.origin;
+  apiCurlSnippet.textContent = `curl -X POST ${origin}/api/analyze \\\n  -H "Content-Type: application/json" \\\n  -H "X-API-Key: ${currentUser.api_key}" \\\n  -d '{"url": "https://paypa1.com/signin"}'`;
+  apiKeyModal.classList.remove("hidden");
+});
+
+closeApiKeyBtn.addEventListener("click", () => apiKeyModal.classList.add("hidden"));
+copyApiKeyBtn.addEventListener("click", async () => {
+  if (!currentUser) return;
+  await navigator.clipboard.writeText(currentUser.api_key);
+  copyApiKeyBtn.textContent = "Copied!";
+  setTimeout(() => { copyApiKeyBtn.textContent = "Copy"; }, 1500);
+});
+
+logoutBtn.addEventListener("click", async () => {
+  await fetch("/api/auth/logout", { method: "POST" });
+  currentUser = null;
+  await refreshSession();
+});
+
+authForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  authError.classList.add("hidden");
+  const endpoint = authMode === "login" ? "/api/auth/login" : "/api/auth/register";
+  const payload = {
+    email: authEmailInput.value.trim(),
+    password: authPasswordInput.value,
+  };
+  if (authMode === "register") payload.name = authNameInput.value.trim();
+
+  try {
+    const res = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Authentication failed.");
+    authModal.classList.add("hidden");
+    authForm.reset();
+    await refreshSession();
+  } catch (err) {
+    authError.textContent = err.message;
+    authError.classList.remove("hidden");
+  }
 });
 
 // Presets
@@ -97,7 +198,6 @@ uploadForm.addEventListener("submit", (e) => {
 
 refreshRecordsBtn.addEventListener("click", () => loadRecords(searchRecordsInput.value));
 searchRecordsInput.addEventListener("input", () => loadRecords(searchRecordsInput.value));
-
 cancelEditBtn.addEventListener("click", () => editModal.classList.add("hidden"));
 
 editForm.addEventListener("submit", async (e) => {
@@ -162,6 +262,37 @@ function hideError() {
   errorBanner.classList.add("hidden");
 }
 
+async function refreshSession() {
+  try {
+    const res = await fetch("/api/auth/me");
+    const data = await res.json();
+    dbBadge.textContent = data.db_backend === "postgres" ? "DB: Cloud PostgreSQL" : "DB: Local SQLite";
+    if (data.authenticated && data.user) {
+      currentUser = data.user;
+      authGuestActions.classList.add("hidden");
+      authUserActions.classList.remove("hidden");
+      userNamePill.textContent = `${currentUser.name} (${currentUser.plan.toUpperCase()})`;
+      recordsGuestLock.classList.add("hidden");
+      recordsTableWrap.classList.remove("hidden");
+      const used = data.usage?.saved_records ?? 0;
+      const limit = data.usage?.limit;
+      usageSubtitle.textContent = limit
+        ? `Private workspace — ${used} / ${limit} saved records used (${currentUser.plan.toUpperCase()} plan)`
+        : `Private workspace — ${used} saved records (PRO plan)`;
+      await loadRecords(searchRecordsInput.value);
+    } else {
+      currentUser = null;
+      authGuestActions.classList.remove("hidden");
+      authUserActions.classList.add("hidden");
+      recordsGuestLock.classList.remove("hidden");
+      recordsTableWrap.classList.add("hidden");
+      usageSubtitle.textContent = "Private workspace per customer account — Sign in to save and manage records";
+    }
+  } catch (err) {
+    showError("Could not connect to server.");
+  }
+}
+
 async function runSingleScan(rawUrl) {
   const trimmed = rawUrl.trim();
   if (!trimmed) {
@@ -176,18 +307,18 @@ async function runSingleScan(rawUrl) {
     const res = await fetch("/api/analyze", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: trimmed, live_check: liveToggle.checked, save: true }),
+      body: JSON.stringify({ url: trimmed, live_check: liveToggle.checked, save: Boolean(currentUser) }),
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Failed to analyze URL.");
     lastSingleReport = data;
     renderSingleResult(data);
-    await loadRecords(searchRecordsInput.value);
+    if (currentUser) await refreshSession();
   } catch (err) {
     showError(err.message);
   } finally {
     scanBtn.disabled = false;
-    scanBtn.querySelector(".btn-label").textContent = "Analyze & Save";
+    scanBtn.querySelector(".btn-label").textContent = "Analyze URL";
   }
 }
 
@@ -269,6 +400,10 @@ function renderSingleResult(data) {
 }
 
 async function runBulkScan() {
+  if (!currentUser) {
+    openAuthModal("login");
+    return;
+  }
   const urls = bulkInput.value.split(/\r?\n/).map((u) => u.trim()).filter(Boolean);
   if (!urls.length) {
     showError("Paste at least one URL for bulk scanning.");
@@ -288,7 +423,7 @@ async function runBulkScan() {
     if (!res.ok) throw new Error(data.error || "Bulk scan failed.");
     lastBulkResults = data.results || [];
     renderBulkResults(lastBulkResults);
-    await loadRecords(searchRecordsInput.value);
+    await refreshSession();
   } catch (err) {
     showError(err.message);
   } finally {
@@ -298,6 +433,10 @@ async function runBulkScan() {
 }
 
 async function runFileUpload() {
+  if (!currentUser) {
+    openAuthModal("login");
+    return;
+  }
   const file = fileInput.files[0];
   if (!file) {
     showError("Please choose a .txt or .csv file first.");
@@ -320,7 +459,7 @@ async function runFileUpload() {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Upload failed.");
-    await loadRecords(searchRecordsInput.value);
+    await refreshSession();
   } catch (err) {
     showError(err.message);
   } finally {
@@ -351,12 +490,12 @@ function renderBulkResults(results) {
 }
 
 async function loadRecords(query = "") {
+  if (!currentUser) return;
   try {
     const res = await fetch(`/api/records?q=${encodeURIComponent(query)}`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Failed to load records.");
     currentRecords = data.records || [];
-    dbBadge.textContent = data.db_backend === "postgres" ? "DB: Cloud PostgreSQL" : "DB: Local SQLite";
     renderRecords(currentRecords);
   } catch (err) {
     recordsTbody.innerHTML = `<tr><td colspan="6" class="empty-note">${escapeHtml(err.message)}</td></tr>`;
@@ -406,7 +545,7 @@ function renderRecords(records) {
       try {
         const res = await fetch(`/api/records/${id}`, { method: "DELETE" });
         if (!res.ok) throw new Error("Failed to delete record.");
-        await loadRecords(searchRecordsInput.value);
+        await refreshSession();
       } catch (err) {
         showError(err.message);
       }
@@ -423,4 +562,4 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
-loadRecords();
+refreshSession();

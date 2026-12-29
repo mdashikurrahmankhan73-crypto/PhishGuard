@@ -732,3 +732,77 @@ body {
   gap: 10px;
   margin-top: 6px;
 }
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.auth-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-sm {
+  padding: 8px 14px;
+  font-size: 0.84rem;
+}
+
+.guest-lock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+  padding: 28px 16px;
+  border-radius: 12px;
+  background: rgba(9, 13, 24, 0.55);
+  border: 1px dashed var(--border);
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.auth-tab-btn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.9rem;
+  padding: 8px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.auth-tab-btn.active {
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--accent);
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.api-key-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(9, 13, 24, 0.9);
+  border: 1px solid var(--border);
+  font-size: 0.84rem;
+  word-break: break-all;
+}
+
+.code-snippet {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(9, 13, 24, 0.9);
+  border: 1px solid var(--border);
+  font-size: 0.78rem;
+  color: #cbd5e1;
+  overflow-x: auto;
+}
